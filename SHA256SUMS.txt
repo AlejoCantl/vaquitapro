@@ -1,0 +1,2 @@
+67a80a0c020f41ae4ffae861ccdbae3d30a1de74b4ffd26921b32cf0e3255a70  VaquitaPro-v1.2.1-arm64-v8a.apk
+1c741223066fa67c6b6f027cfa5495f06715d44468c6502c273a60223feaf212  VaquitaPro-v1.2.1-armeabi-v7a.apk
