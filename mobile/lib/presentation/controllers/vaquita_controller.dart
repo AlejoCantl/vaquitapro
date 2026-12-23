@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/di/service_locator.dart';
+import '../../data/remote/neon_api_sync_gateway.dart';
 import '../../domain/entities/models.dart';
 import '../../domain/repositories/contracts.dart';
 
@@ -18,7 +19,7 @@ class VaquitaController extends ChangeNotifier {
   List<Group> _groups = const [];
   GroupSummary? _activeSummary;
   bool _loading = false;
-  String _neonApiUrl = '';
+  String _neonApiUrl = NeonDataApiSyncGateway.defaultProjectDataApiUrl;
   String _neonBearerToken = '';
 
   List<Group> get groups => _groups;
@@ -32,10 +33,12 @@ class VaquitaController extends ChangeNotifier {
     try {
       try {
         final prefs = await SharedPreferences.getInstance();
-        _neonApiUrl = prefs.getString(_apiUrlPrefKey) ?? '';
+        final savedUrl = prefs.getString(_apiUrlPrefKey);
+        if (savedUrl != null && savedUrl.trim().isNotEmpty) {
+          _neonApiUrl = savedUrl;
+        }
         _neonBearerToken = prefs.getString(_bearerTokenPrefKey) ?? '';
       } catch (_) {
-        _neonApiUrl = '';
         _neonBearerToken = '';
       }
       await refreshGroups();

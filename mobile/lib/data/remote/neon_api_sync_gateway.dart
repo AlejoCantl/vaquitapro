@@ -17,13 +17,13 @@ String _normalizeBaseUrl(String raw) {
   return trimmed;
 }
 
-Map<String, String> _buildHeaders(SyncConfig config, {Map<String, String>? extra}) {
+Map<String, String> _buildHeaders(String bearerToken, {Map<String, String>? extra}) {
   final headers = <String, String>{
     'Accept': 'application/json',
     'Content-Type': 'application/json',
     ...?extra,
   };
-  final token = config.bearerToken.trim();
+  final token = bearerToken.trim();
   if (token.isNotEmpty) {
     headers['Authorization'] =
         token.toLowerCase().startsWith('bearer ') ? token : 'Bearer $token';
@@ -58,7 +58,10 @@ class NeonApiSyncGateway implements SyncGateway {
   Future<SyncCheckResult> checkHealth(SyncConfig config) async {
     try {
       final res = await _client
-          .get(_uri(config.baseUrl, '/health'), headers: _buildHeaders(config))
+          .get(
+            _uri(config.baseUrl, '/health'),
+            headers: _buildHeaders(config.bearerToken),
+          )
           .timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
         return const SyncCheckResult(
@@ -83,7 +86,7 @@ class NeonApiSyncGateway implements SyncGateway {
     final res = await _client
         .put(
           _uri(config.baseUrl, '/api/groups/${Uri.encodeComponent(group.id)}/snapshot'),
-          headers: _buildHeaders(config),
+          headers: _buildHeaders(config.bearerToken),
           body: jsonEncode(group.toJson()),
         )
         .timeout(const Duration(seconds: 12));
@@ -99,7 +102,10 @@ class NeonApiSyncGateway implements SyncGateway {
   @override
   Future<List<Group>> fetchGroups(SyncConfig config) async {
     final res = await _client
-        .get(_uri(config.baseUrl, '/api/groups'), headers: _buildHeaders(config))
+        .get(
+          _uri(config.baseUrl, '/api/groups'),
+          headers: _buildHeaders(config.bearerToken),
+        )
         .timeout(const Duration(seconds: 12));
 
     if (res.statusCode != 200) {
@@ -118,11 +124,15 @@ class NeonApiSyncGateway implements SyncGateway {
 }
 
 /// Open/Closed & Liskov Substitution (O & L):
-/// Direct Neon Data API (PostgREST `/rest/v1`) gateway backed by `public.vaquita_groups`.
+/// Direct Neon Data API (PostgREST `/rest/v1`) gateway backed by `public.vaquita_groups`,
+/// with automatic short-lived JWT acquisition & caching via Neon Auth (`/token/anonymous`).
 class NeonDataApiSyncGateway implements SyncGateway {
   NeonDataApiSyncGateway({http.Client? client}) : _client = client ?? http.Client();
 
   static const tableName = 'vaquita_groups';
+
+  static const defaultProjectDataApiUrl =
+      'https://ep-floral-forest-b6fml0yy.apirest.c-2.sa-east-1.aws.neon.tech/neondb/rest/v1';
 
   static const setupSql = '''
 CREATE TABLE IF NOT EXISTS public.vaquita_groups (
@@ -130,6 +140,7 @@ CREATE TABLE IF NOT EXISTS public.vaquita_groups (
   name TEXT NOT NULL,
   currency TEXT NOT NULL,
   payload JSONB NOT NULL,
+  owner_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -148,6 +159,61 @@ END \$\$;
 ''';
 
   final http.Client _client;
+  String? _cachedAutoToken;
+  String? _cachedAutoForUrl;
+  DateTime? _cachedAutoExpiry;
+
+  /// Derives the Neon Auth endpoint URL from a Neon Data API `/rest/v1` URL.
+  static Uri? deriveNeonAuthAnonymousUri(String normalizedDataApiUrl) {
+    final uri = Uri.tryParse(normalizedDataApiUrl);
+    if (uri == null || !uri.host.contains('.apirest.')) return null;
+    final authHost = uri.host.replaceFirst('.apirest.', '.neonauth.');
+    var authPath = uri.path;
+    if (authPath.endsWith('/rest/v1')) {
+      authPath = '${authPath.substring(0, authPath.length - '/rest/v1'.length)}/auth/token/anonymous';
+    } else {
+      authPath = '/neondb/auth/token/anonymous';
+    }
+    return uri.replace(host: authHost, path: authPath, query: null);
+  }
+
+  Future<String> _resolveBearerToken(SyncConfig config) async {
+    final explicit = config.bearerToken.trim();
+    if (explicit.isNotEmpty) return explicit;
+
+    final normalized = _normalizeBaseUrl(config.baseUrl);
+    final now = DateTime.now().toUtc();
+    if (_cachedAutoToken != null &&
+        _cachedAutoForUrl == normalized &&
+        _cachedAutoExpiry != null &&
+        now.isBefore(_cachedAutoExpiry!.subtract(const Duration(seconds: 60)))) {
+      return _cachedAutoToken!;
+    }
+
+    final anonUri = deriveNeonAuthAnonymousUri(normalized);
+    if (anonUri == null) return '';
+
+    final res = await _client
+        .get(anonUri, headers: const {'Accept': 'application/json'})
+        .timeout(const Duration(seconds: 10));
+
+    if (res.statusCode != 200) {
+      return '';
+    }
+
+    final decoded = jsonDecode(res.body);
+    if (decoded is Map<String, dynamic> && decoded['token'] is String) {
+      final token = decoded['token'] as String;
+      final expiresEpoch = (decoded['expires_at'] as num?)?.toInt();
+      _cachedAutoToken = token;
+      _cachedAutoForUrl = normalized;
+      _cachedAutoExpiry = expiresEpoch != null
+          ? DateTime.fromMillisecondsSinceEpoch(expiresEpoch * 1000, isUtc: true)
+          : now.add(const Duration(minutes: 10));
+      return token;
+    }
+    return '';
+  }
 
   Uri _tableUri(String baseUrl, [String query = '']) {
     final clean = _normalizeBaseUrl(baseUrl);
@@ -157,17 +223,21 @@ END \$\$;
   @override
   Future<SyncCheckResult> checkHealth(SyncConfig config) async {
     try {
+      final token = await _resolveBearerToken(config);
+      final usedAutoJwt = config.bearerToken.trim().isEmpty && token.isNotEmpty;
       final res = await _client
           .get(
             _tableUri(config.baseUrl, 'select=id&limit=1'),
-            headers: _buildHeaders(config),
+            headers: _buildHeaders(token),
           )
           .timeout(const Duration(seconds: 10));
 
       if (res.statusCode == 200) {
-        return const SyncCheckResult(
+        return SyncCheckResult(
           ok: true,
-          message: 'Conectado a Neon Data API (tabla vaquita_groups lista).',
+          message: usedAutoJwt
+              ? 'Conectado a Neon Data API (JWT automático de Neon Auth activo).'
+              : 'Conectado a Neon Data API (tabla vaquita_groups lista).',
         );
       }
 
@@ -176,7 +246,7 @@ END \$\$;
         return SyncCheckResult(
           ok: false,
           message:
-              'Neon Data API respondió HTTP ${res.statusCode}. Agrega tu Token Bearer (JWT) o ejecuta el SQL de permisos.${hint.isNotEmpty ? ' ($hint)' : ''}',
+              'Neon Data API respondió HTTP ${res.statusCode}. Verifica Neon Auth o agrega tu Token Bearer.${hint.isNotEmpty ? ' ($hint)' : ''}',
         );
       }
       if (res.statusCode == 404 || res.body.contains('PGRST205')) {
@@ -199,11 +269,12 @@ END \$\$;
 
   @override
   Future<void> pushGroupSnapshot(SyncConfig config, Group group) async {
+    final token = await _resolveBearerToken(config);
     final res = await _client
         .post(
           _tableUri(config.baseUrl, 'on_conflict=id'),
           headers: _buildHeaders(
-            config,
+            token,
             extra: const {'Prefer': 'resolution=merge-duplicates,return=minimal'},
           ),
           body: jsonEncode({
@@ -227,10 +298,11 @@ END \$\$;
 
   @override
   Future<List<Group>> fetchGroups(SyncConfig config) async {
+    final token = await _resolveBearerToken(config);
     final res = await _client
         .get(
           _tableUri(config.baseUrl, 'select=id,payload&order=updated_at.desc'),
-          headers: _buildHeaders(config),
+          headers: _buildHeaders(token),
         )
         .timeout(const Duration(seconds: 12));
 

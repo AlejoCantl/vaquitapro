@@ -131,8 +131,8 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                     controller: _tokenCtrl,
                     obscureText: _obscureToken,
                     decoration: InputDecoration(
-                      labelText: 'Token Bearer / JWT (opcional)',
-                      hintText: 'Si Neon exige autenticación',
+                      labelText: 'Token Bearer / JWT (déjalo vacío para JWT automático)',
+                      hintText: 'Opcional: se obtiene solo desde Neon Auth',
                       border: const OutlineInputBorder(),
                       suffixIcon: IconButton(
                         tooltip: _obscureToken ? 'Mostrar token' : 'Ocultar token',

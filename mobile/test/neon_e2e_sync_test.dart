@@ -10,18 +10,14 @@ import 'package:vaquitapro/domain/entities/models.dart';
 import 'package:vaquitapro/domain/repositories/contracts.dart';
 
 void main() {
-  test('SmartSyncGateway detects Neon Data API /rest/v1 URLs accurately', () {
+  test('SmartSyncGateway detects Neon Data API /rest/v1 URLs and derives Auth URI',
+      () {
+    const dataApi =
+        'https://ep-cool.apirest.c-2.sa-east-1.aws.neon.tech/neondb/rest/v1';
+    expect(SmartSyncGateway.isNeonDataApiUrl(dataApi), isTrue);
     expect(
-      SmartSyncGateway.isNeonDataApiUrl(
-        'https://ep-cool.apirest.us-east-1.aws.neon.tech/neondb/rest/v1',
-      ),
-      isTrue,
-    );
-    expect(
-      SmartSyncGateway.isNeonDataApiUrl(
-        'ep-cool.apirest.us-east-1.aws.neon.tech/neondb/rest/v1',
-      ),
-      isTrue,
+      NeonDataApiSyncGateway.deriveNeonAuthAnonymousUri(dataApi).toString(),
+      'https://ep-cool.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth/token/anonymous',
     );
     expect(
       SmartSyncGateway.isNeonDataApiUrl('https://vaquitapro-api.onrender.com'),
@@ -29,12 +25,28 @@ void main() {
     );
   });
 
-  test('NeonDataApiSyncGateway pushes and fetches snapshots via PostgREST /rest/v1',
+  test(
+      'NeonDataApiSyncGateway auto-fetches anonymous JWT and pushes/pulls snapshots',
       () async {
     final storedRows = <Map<String, dynamic>>[];
+    int anonCalls = 0;
 
     final mockClient = MockClient((req) async {
-      expect(req.headers['Authorization'], 'Bearer test-jwt-123');
+      if (req.url.host.contains('.neonauth.') &&
+          req.url.path.endsWith('/token/anonymous')) {
+        anonCalls++;
+        final exp = DateTime.now()
+                .toUtc()
+                .add(const Duration(hours: 1))
+                .millisecondsSinceEpoch ~/
+            1000;
+        return http.Response(
+          jsonEncode({'token': 'auto-jwt-xyz', 'expires_at': exp}),
+          200,
+        );
+      }
+
+      expect(req.headers['Authorization'], 'Bearer auto-jwt-xyz');
       if (req.method == 'GET' && req.url.path.endsWith('/vaquita_groups')) {
         return http.Response(jsonEncode(storedRows), 200);
       }
@@ -51,8 +63,7 @@ void main() {
 
     final gateway = SmartSyncGateway(client: mockClient);
     const config = SyncConfig(
-      baseUrl: 'ep-demo.apirest.us-east-1.aws.neon.tech/neondb/rest/v1',
-      bearerToken: 'test-jwt-123',
+      baseUrl: 'ep-demo.apirest.c-2.sa-east-1.aws.neon.tech/neondb/rest/v1',
     );
 
     final check = await gateway.checkHealth(config);
@@ -80,9 +91,11 @@ void main() {
     final summaryB = await clientB.computeGroupSummary(group.id);
     expect(summaryB.totalSpentMinor, 24000);
     expect(summaryB.transfers.single.amountMinor, 12000);
+    // Token was cached across health + push + pull
+    expect(anonCalls, 1);
   });
 
-  test('E2E HTTP sync: Flutter SmartSyncGateway <-> local VaquitaPro API',
+  test('E2E live HTTP sync against configured URL (Neon Data API or local API)',
       () async {
     final baseUrl = Platform.environment['VAQUITA_TEST_API_URL'];
     if (baseUrl == null || baseUrl.isEmpty) {
@@ -92,10 +105,10 @@ void main() {
     final config = SyncConfig(baseUrl: baseUrl);
     final clientA = AppDependencies.inMemory();
     final check = await clientA.syncGateway.checkHealth(config);
-    expect(check.ok, isTrue);
+    expect(check.ok, isTrue, reason: check.message);
 
     final group = await clientA.createGroup(
-      name: 'Prueba Local E2E',
+      name: 'Prueba Live Neon E2E',
       currency: CurrencyCode.cop,
       memberNames: const ['Mateo', 'Valentina', 'Camila'],
     );
