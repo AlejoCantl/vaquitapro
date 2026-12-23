@@ -1,8 +1,28 @@
 import '../entities/models.dart';
 
+class SyncConfig {
+  const SyncConfig({
+    required this.baseUrl,
+    this.bearerToken = '',
+  });
+
+  final String baseUrl;
+  final String bearerToken;
+}
+
+class SyncCheckResult {
+  const SyncCheckResult({
+    required this.ok,
+    required this.message,
+  });
+
+  final bool ok;
+  final String message;
+}
+
 /// Interface Segregation Principle (I) & Dependency Inversion Principle (D):
 /// Small, focused contracts owned by the domain layer. Data implementations
-/// (SQLite, InMemory, Neon HTTP API) depend on these contracts—never the reverse.
+/// (SQLite, InMemory, Neon Node API, Neon Data API) depend on these contracts.
 abstract interface class GroupReader {
   Future<List<Group>> getAllGroups();
   Future<Group?> getGroupById(String groupId);
@@ -24,7 +44,7 @@ abstract interface class ExpenseWriter {
 }
 
 abstract interface class SyncGateway {
-  Future<bool> checkHealth(String baseUrl);
-  Future<void> pushGroupSnapshot(String baseUrl, Group group);
-  Future<List<Group>> fetchGroups(String baseUrl);
+  Future<SyncCheckResult> checkHealth(SyncConfig config);
+  Future<void> pushGroupSnapshot(SyncConfig config, Group group);
+  Future<List<Group>> fetchGroups(SyncConfig config);
 }

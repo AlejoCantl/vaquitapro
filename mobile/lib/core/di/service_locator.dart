@@ -38,7 +38,7 @@ class AppDependencies {
       groupWriter: repo,
       expenseReader: repo,
       expenseWriter: repo,
-      syncGateway: syncGateway ?? NeonApiSyncGateway(),
+      syncGateway: syncGateway ?? SmartSyncGateway(),
     );
   }
 
@@ -49,7 +49,7 @@ class AppDependencies {
       groupWriter: store,
       expenseReader: store,
       expenseWriter: store,
-      syncGateway: syncGateway ?? NeonApiSyncGateway(),
+      syncGateway: syncGateway ?? SmartSyncGateway(),
     );
   }
 

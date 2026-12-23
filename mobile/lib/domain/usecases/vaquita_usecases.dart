@@ -207,17 +207,17 @@ class SyncWithNeonUseCase {
   final ExpenseWriter expenseWriter;
   final SyncGateway syncGateway;
 
-  Future<int> pushAll(String baseUrl) async {
+  Future<int> pushAll(SyncConfig config) async {
     final groups = await groupReader.getAllGroups();
     for (final g in groups) {
       final expenses = await expenseReader.getExpensesByGroup(g.id);
-      await syncGateway.pushGroupSnapshot(baseUrl, g.copyWith(expenses: expenses));
+      await syncGateway.pushGroupSnapshot(config, g.copyWith(expenses: expenses));
     }
     return groups.length;
   }
 
-  Future<int> pullAll(String baseUrl) async {
-    final remoteGroups = await syncGateway.fetchGroups(baseUrl);
+  Future<int> pullAll(SyncConfig config) async {
+    final remoteGroups = await syncGateway.fetchGroups(config);
     for (final group in remoteGroups) {
       await groupWriter.saveGroup(group);
       for (final expense in group.expenses) {

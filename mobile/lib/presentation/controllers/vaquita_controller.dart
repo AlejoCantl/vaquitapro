@@ -5,11 +5,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/di/service_locator.dart';
 import '../../domain/entities/models.dart';
+import '../../domain/repositories/contracts.dart';
 
 class VaquitaController extends ChangeNotifier {
   VaquitaController(this.deps);
 
   static const _apiUrlPrefKey = 'vaquitapro_neon_api_url';
+  static const _bearerTokenPrefKey = 'vaquitapro_neon_bearer_token';
 
   final AppDependencies deps;
 
@@ -17,11 +19,13 @@ class VaquitaController extends ChangeNotifier {
   GroupSummary? _activeSummary;
   bool _loading = false;
   String _neonApiUrl = '';
+  String _neonBearerToken = '';
 
   List<Group> get groups => _groups;
   GroupSummary? get activeSummary => _activeSummary;
   bool get loading => _loading;
   String get neonApiUrl => _neonApiUrl;
+  String get neonBearerToken => _neonBearerToken;
 
   Future<void> initialize() async {
     _setLoading(true);
@@ -29,8 +33,10 @@ class VaquitaController extends ChangeNotifier {
       try {
         final prefs = await SharedPreferences.getInstance();
         _neonApiUrl = prefs.getString(_apiUrlPrefKey) ?? '';
+        _neonBearerToken = prefs.getString(_bearerTokenPrefKey) ?? '';
       } catch (_) {
         _neonApiUrl = '';
+        _neonBearerToken = '';
       }
       await refreshGroups();
     } finally {
@@ -104,27 +110,48 @@ class VaquitaController extends ChangeNotifier {
     await refreshGroups();
   }
 
-  Future<void> saveNeonApiUrl(String url) async {
+  Future<void> saveSyncSettings({
+    required String url,
+    required String bearerToken,
+  }) async {
     _neonApiUrl = url.trim();
+    _neonBearerToken = bearerToken.trim();
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_apiUrlPrefKey, _neonApiUrl);
+      await prefs.setString(_bearerTokenPrefKey, _neonBearerToken);
     } catch (_) {}
     notifyListeners();
   }
 
-  Future<bool> testNeonConnection(String url) {
-    return deps.syncGateway.checkHealth(url);
+  Future<SyncCheckResult> testNeonConnection({
+    required String url,
+    required String bearerToken,
+  }) async {
+    await saveSyncSettings(url: url, bearerToken: bearerToken);
+    return deps.syncGateway.checkHealth(
+      SyncConfig(baseUrl: _neonApiUrl, bearerToken: _neonBearerToken),
+    );
   }
 
-  Future<int> pushToNeon(String url) async {
-    await saveNeonApiUrl(url);
-    return deps.syncWithNeon.pushAll(_neonApiUrl);
+  Future<int> pushToNeon({
+    required String url,
+    required String bearerToken,
+  }) async {
+    await saveSyncSettings(url: url, bearerToken: bearerToken);
+    return deps.syncWithNeon.pushAll(
+      SyncConfig(baseUrl: _neonApiUrl, bearerToken: _neonBearerToken),
+    );
   }
 
-  Future<int> pullFromNeon(String url) async {
-    await saveNeonApiUrl(url);
-    final count = await deps.syncWithNeon.pullAll(_neonApiUrl);
+  Future<int> pullFromNeon({
+    required String url,
+    required String bearerToken,
+  }) async {
+    await saveSyncSettings(url: url, bearerToken: bearerToken);
+    final count = await deps.syncWithNeon.pullAll(
+      SyncConfig(baseUrl: _neonApiUrl, bearerToken: _neonBearerToken),
+    );
     await refreshGroups();
     return count;
   }
