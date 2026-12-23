@@ -1,0 +1,21 @@
+{
+  "name": "vaquitapro-neon-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SOLID REST API for VaquitaPro backed by Neon Serverless PostgreSQL",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "dev": "node --experimental-strip-types src/server.ts",
+    "test": "node --experimental-strip-types --test test/*.test.ts"
+  },
+  "dependencies": {
+    "pg": "^8.16.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/pg": "^8.15.0",
+    "typescript": "^5.8.3"
+  }
+}
