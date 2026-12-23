@@ -22,13 +22,27 @@ class HomeScreen extends StatelessWidget {
         final groups = controller.groups;
         return Scaffold(
           appBar: AppBar(
-            title: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            title: Row(
               children: [
-                Text('VaquitaPro', style: TextStyle(fontWeight: FontWeight.w700)),
-                Text(
-                  'Gastos compartidos · SQLite + Neon',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset(
+                    'assets/icon/vaquitapro_logo.png',
+                    width: 34,
+                    height: 34,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('VaquitaPro', style: TextStyle(fontWeight: FontWeight.w700)),
+                    Text(
+                      'Gastos compartidos · SQLite + Neon',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -361,17 +375,13 @@ class _EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Icon(
-                Icons.account_balance_wallet_outlined,
-                size: 36,
-                color: theme.colorScheme.onPrimaryContainer,
+            ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: Image.asset(
+                'assets/icon/vaquitapro_logo.png',
+                width: 84,
+                height: 84,
+                fit: BoxFit.cover,
               ),
             ),
             const SizedBox(height: 18),
